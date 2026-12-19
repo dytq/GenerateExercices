@@ -1,0 +1,41 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.5"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Définissez MONGO_PASSWORD dans .env}
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "127.0.0.1:27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama-proxy:
+    image: alpine/socat
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - TCP-LISTEN:11436,bind=${OLLAMA_SERVICE_URL},fork,reuseaddr
+      - TCP:127.0.0.1:11434
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER:-admin}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+      ollama-proxy:
+        condition: service_started
+    stdin_open: true
+    tty: true
+
+volumes:
+  mongo_data:
